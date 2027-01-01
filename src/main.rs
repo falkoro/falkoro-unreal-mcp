@@ -3,6 +3,7 @@
 mod config;
 mod logbook;
 mod probe;
+mod update;
 
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -60,14 +61,16 @@ const COLOR_PRESSED: u32 = rgb(232, 230, 224);
 
 const ID_RELOAD: usize = 1;
 const ID_ABOUT: usize = 2;
+const ID_UPDATE: usize = 3;
+const UPDATE_EVERY_SECS: u64 = 6 * 3600;
 const ID_ROW_BASE: usize = 1000;
 const ROW_BUTTONS: usize = 8;
 
 const WIN_W: f32 = 800.0;
 const PAD_X: f32 = 32.0;
-const LIST_TOP: f32 = 104.0;
-const ROW_H: f32 = 116.0;
-const ROW_PANEL_H: f32 = 252.0;
+const LIST_TOP: f32 = 136.0;
+const ROW_H: f32 = 96.0;
+const ROW_PANEL_H: f32 = 216.0;
 const FOOTER_H: f32 = 74.0;
 const ACTION_COL: f32 = 200.0;
 
@@ -91,6 +94,7 @@ enum BtnKind {
     ConfirmStart,
     Reload,
     About,
+    Update,
 }
 
 const ROW_KINDS: [BtnKind; ROW_BUTTONS] = [
@@ -214,6 +218,9 @@ struct App {
     self_mem_priv: usize,
     work_area_h: i32,
     applied_layout: Vec<(isize, bool, String, i32, i32, i32, i32)>,
+    last_upd_tag: String,
+    last_check: Option<std::time::Instant>,
+    upd_version: String,
 }
 
 #[allow(static_mut_refs)]
@@ -351,7 +358,7 @@ impl App {
         self.pending = Pending::None;
         self.scroll = 0;
         self.buttons.retain(|b| {
-            if matches!(b.kind, BtnKind::Reload | BtnKind::About) {
+            if matches!(b.kind, BtnKind::Reload | BtnKind::About | BtnKind::Update) {
                 true
             } else {
                 unsafe {
@@ -495,6 +502,7 @@ impl App {
         match kind {
             BtnKind::Reload => Some((BtnKind::Reload, "Reload".to_string(), BtnStyle::Link)),
             BtnKind::About => Some((BtnKind::About, "About".to_string(), BtnStyle::Link)),
+            BtnKind::Update => Some((BtnKind::Update, update_button_label().to_string(), BtnStyle::Outline)),
             _ => None,
         }
     }
@@ -535,6 +543,12 @@ impl App {
         let mut specs: Vec<(HWND, bool, String, i32, i32, i32, i32)> = Vec::new();
         let mut hidden: Vec<HWND> = Vec::new();
         for b in &self.buttons {
+            if b.kind == BtnKind::Update {
+                let label = update_button_label();
+                let w = btn_w(label, 30);
+                specs.push((b.hwnd, true, label.to_string(), cw - pad - w, self.px(94.0), w, self.px(30.0)));
+                continue;
+            }
             if let Some(hv) = self.header_visual(b.kind) {
                 let w = if b.kind == BtnKind::Reload { self.px(64.0) } else { self.px(54.0) };
                 let gap = self.px(8.0);
@@ -554,7 +568,7 @@ impl App {
             let primary = p.unwrap();
             let top = self.row_top(b.row) - scroll;
             if self.is_expanded(b.row) {
-                let panel_top = top + self.px(108.0);
+                let panel_top = top + self.px(84.0);
                 let is_confirm = matches!(v.0, BtnKind::ConfirmStop | BtnKind::ConfirmStart | BtnKind::Cancel);
                 if v.0 == BtnKind::CopyCmd || v.0 == BtnKind::Close {
                     let cmd = self.servers[b.row].cfg.mcp_stop_command.clone().unwrap_or_default();
@@ -590,7 +604,7 @@ impl App {
                 continue;
             }
             let bh = self.px(36.0);
-            let y = top + self.px(48.0);
+            let y = top + self.px(16.0);
             let right = cw - pad;
             let w = btn_w(&v.1, 36).max(self.px(64.0));
             let x = right - w;
@@ -798,6 +812,15 @@ fn paint(hwnd: HWND) {
             sx += w;
         }
 
+        let (uline, ucolor) = update_line();
+        let mut ur = RECT {
+            left: pad,
+            top: px(96.0),
+            right: cw - pad - px(190.0),
+            bottom: px(120.0),
+        };
+        draw_text(memdc, a.fonts.body, ucolor, &uline, &mut ur, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+
         let top_line = RECT {
             left: pad,
             top: list_top - scroll,
@@ -844,7 +867,7 @@ fn paint(hwnd: HWND) {
             let confirm_start = matches!(a.pending, Pending::ConfirmStart(r) if r == i);
 
             let dot_x = pad + px(3.0);
-            let dot_y = top + px(28.0);
+            let dot_y = top + px(23.0);
             if sv.cfg.error.is_some() {
                 let br = CreateSolidBrush(COLOR_BRICK);
                 let oldpen = SelectObject(memdc, GetStockObject(NULL_PEN));
@@ -877,115 +900,69 @@ fn paint(hwnd: HWND) {
 
             let mut nr = RECT {
                 left: content_x,
-                top: top + px(20.0),
+                top: top + px(14.0),
                 right: content_right,
-                bottom: top + px(44.0),
+                bottom: top + px(38.0),
             };
             draw_text(memdc, a.fonts.name, COLOR_INK, &sv.cfg.name, &mut nr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
             if sv.cfg.error.is_some() {
-                draw_tracked_right(memdc, a.fonts.state, COLOR_BRICK, "CONFIG PROBLEM", action_right, top + px(25.0), track);
+                draw_tracked_right(memdc, a.fonts.state, COLOR_BRICK, "CONFIG PROBLEM", action_right, top + px(19.0), track);
             } else if !sv.running {
-                draw_tracked_right(memdc, a.fonts.state, COLOR_INK3, "STOPPED", action_right, top + px(25.0), track);
+                draw_tracked_right(memdc, a.fonts.state, COLOR_INK3, "STOPPED", action_right, top + px(19.0), track);
             }
 
-            let meta1_top = top + px(50.0);
-            let meta1_bot = top + px(68.0);
-            let meta2_top = top + px(72.0);
-            let meta2_bot = top + px(92.0);
+            let meta_top = top + px(44.0);
+            let meta_bot = top + px(64.0);
             let endpoint = format!("{}:{}", sv.cfg.host, sv.cfg.port);
 
             if let Some(e) = &sv.cfg.error {
                 let mut er = RECT {
                     left: content_x,
-                    top: meta1_top,
+                    top: meta_top,
                     right: action_right,
-                    bottom: meta1_bot,
+                    bottom: meta_bot,
                 };
                 draw_text(memdc, a.fonts.body, COLOR_BRICK, e, &mut er, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-                er.top = meta2_top;
-                er.bottom = meta2_bot;
+                er.top = top + px(66.0);
+                er.bottom = top + px(84.0);
                 draw_text(memdc, a.fonts.small, COLOR_INK3, &format!("Entry '{}' is not watched until config.toml is fixed.", sv.cfg.name), &mut er, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             } else if sv.running {
-                let mut r = RECT {
-                    left: content_x,
-                    top: meta1_top,
-                    right: action_right,
-                    bottom: meta1_bot,
-                };
                 let mut x = content_x;
-                let mut seg = |text: &str, color: u32| {
-                    let w = text_width(memdc, a.fonts.mono, text);
+                let mut seg = |text: &str, font: HFONT, color: u32| {
+                    let w = text_width(memdc, font, text);
                     let mut rr = RECT {
                         left: x,
-                        top: meta1_top,
+                        top: meta_top,
                         right: x + w + px(4.0),
-                        bottom: meta1_bot,
+                        bottom: meta_bot,
                     };
-                    draw_text(memdc, a.fonts.mono, color, text, &mut rr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+                    draw_text(memdc, font, color, text, &mut rr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
                     x += w;
                 };
-                seg(&endpoint, COLOR_INK);
-                seg("  ·  ", COLOR_INK3);
-                if !sv.info.exe.is_empty() {
-                    seg(&sv.info.exe, COLOR_INK);
-                    seg("  ·  ", COLOR_INK3);
-                }
-                seg(&format!("pid {}", sv.pid), COLOR_INK);
-                let _ = &mut r;
-
-                let mut r2 = RECT {
-                    left: content_x,
-                    top: meta2_top,
-                    right: content_right,
-                    bottom: meta2_bot,
-                };
                 if let Some(proj) = &sv.info.project {
-                    let label = "Project ";
-                    let lw = text_width(memdc, a.fonts.small, label);
-                    draw_text(memdc, a.fonts.small, COLOR_INK3, label, &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-                    r2.left = content_x + lw;
-                    let pw = text_width(memdc, a.fonts.name, proj);
-                    let mut pr = r2;
-                    pr.right = pr.left + pw + px(4.0);
-                    draw_text(memdc, a.fonts.body, COLOR_INK, proj, &mut pr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-                    r2.left = r2.left + pw + px(12.0);
-                    if let Some(path) = &sv.info.project_path {
-                        draw_text(memdc, a.fonts.mono_small, COLOR_INK3, path, &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-                    }
-                } else {
-                    let label = "Command ";
-                    let lw = text_width(memdc, a.fonts.small, label);
-                    draw_text(memdc, a.fonts.small, COLOR_INK3, label, &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-                    r2.left = content_x + lw;
-                    draw_text(memdc, a.fonts.mono_small, COLOR_INK3, &sv.info.cmdline, &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                    seg("Project ", a.fonts.small, COLOR_INK3);
+                    seg(proj, a.fonts.body, COLOR_INK);
+                    seg("   ·   ", a.fonts.small, COLOR_INK3);
                 }
+                seg(&endpoint, a.fonts.mono_small, COLOR_INK3);
             } else {
                 let mut r = RECT {
                     left: content_x,
-                    top: meta1_top,
+                    top: meta_top,
                     right: action_right,
-                    bottom: meta1_bot,
+                    bottom: meta_bot,
                 };
-                let w1 = text_width(memdc, a.fonts.mono, &endpoint);
+                let w1 = text_width(memdc, a.fonts.mono_small, &endpoint);
                 let mut r1 = r;
                 r1.right = content_x + w1 + px(4.0);
-                draw_text(memdc, a.fonts.mono, COLOR_INK2, &endpoint, &mut r1, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+                draw_text(memdc, a.fonts.mono_small, COLOR_INK2, &endpoint, &mut r1, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
                 r.left = content_x + w1;
-                draw_text(memdc, a.fonts.mono, COLOR_INK3, "  ·  nothing is listening", &mut r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-                if sv.cfg.start.is_none() {
-                    let mut r2 = RECT {
-                        left: content_x,
-                        top: meta2_top,
-                        right: content_right,
-                        bottom: meta2_bot,
-                    };
-                    draw_text(memdc, a.fonts.small, COLOR_INK3, "No start command configured", &mut r2, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-                }
+                draw_text(memdc, a.fonts.mono_small, COLOR_INK3, "  ·  nothing is listening", &mut r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             }
 
             if manual {
-                let panel_top = top + px(108.0);
+                let panel_top = top + px(84.0);
                 let rule = RECT {
                     left: content_x,
                     top: panel_top,
@@ -1001,7 +978,7 @@ fn paint(hwnd: HWND) {
                     right: action_right,
                     bottom: panel_top + px(44.0),
                 };
-                draw_text(memdc, a.fonts.body, COLOR_INK2, "In the Unreal Editor console (~) run", &mut lr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+                draw_text(memdc, a.fonts.body, COLOR_INK, "Run this in the Unreal Editor console (~). The editor stays open.", &mut lr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
                 if let Some(cmd) = &sv.cfg.mcp_stop_command {
                     let chip_w = text_width(memdc, a.fonts.mono_code, cmd) + px(28.0);
                     let chip = RECT {
@@ -1024,7 +1001,7 @@ fn paint(hwnd: HWND) {
                         right: action_right,
                         bottom: panel_top + px(114.0),
                     };
-                    let lead = "The editor stays open. Start the server again with ";
+                    let lead = "Unsaved work is untouched. Start the server again with ";
                     draw_text(memdc, a.fonts.small, COLOR_INK3, lead, &mut hr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
                     let lw = text_width(memdc, a.fonts.small, lead);
                     hr.left = tx + lw;
@@ -1033,7 +1010,7 @@ fn paint(hwnd: HWND) {
                     }
                 }
             } else if confirm_stop {
-                let panel_top = top + px(108.0);
+                let panel_top = top + px(84.0);
                 let rule = RECT {
                     left: content_x,
                     top: panel_top,
@@ -1056,7 +1033,7 @@ fn paint(hwnd: HWND) {
                 };
                 draw_text(memdc, a.fonts.body, COLOR_BRICK, &note, &mut rr, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
             } else if confirm_start {
-                let panel_top = top + px(108.0);
+                let panel_top = top + px(84.0);
                 let rule = RECT {
                     left: content_x,
                     top: panel_top,
@@ -1078,25 +1055,25 @@ fn paint(hwnd: HWND) {
                 draw_text(memdc, a.fonts.body, COLOR_INK2, "Start the configured editor now? Press Confirm start to launch it.", &mut rr, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
             } else if sv.running && !sv.cfg.stop_side_effect.is_empty() {
                 let caption = if sv.cfg.mcp_stop_command.is_some() && !(sv.cfg.allow_terminate && sv.cfg.stop_process.is_some()) {
-                    "Never closes the editor".to_string()
+                    "Stops only the MCP server. Editor stays open.".to_string()
                 } else {
                     sv.cfg.stop_side_effect.clone()
                 };
                 let mut cr = RECT {
-                    left: action_right - px(220.0),
-                    top: top + px(92.0),
+                    left: action_right - px(320.0),
+                    top: top + px(58.0),
                     right: action_right,
-                    bottom: top + px(110.0),
+                    bottom: top + px(76.0),
                 };
                 draw_text(memdc, a.fonts.small, COLOR_INK2, &caption, &mut cr, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             } else if sv.running && sv.cfg.mcp_stop_command.is_some() && !(sv.cfg.allow_terminate && sv.cfg.stop_process.is_some()) {
                 let mut cr = RECT {
-                    left: action_right - px(220.0),
-                    top: top + px(92.0),
+                    left: action_right - px(320.0),
+                    top: top + px(58.0),
                     right: action_right,
-                    bottom: top + px(110.0),
+                    bottom: top + px(76.0),
                 };
-                draw_text(memdc, a.fonts.small, COLOR_INK2, "Never closes the editor", &mut cr, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                draw_text(memdc, a.fonts.small, COLOR_INK2, "Stops only the MCP server. Editor stays open.", &mut cr, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             }
 
             let bottom_line = RECT {
@@ -1200,15 +1177,103 @@ fn draw_button_item(dis: &DRAWITEMSTRUCT) {
     let _ = ODS_DISABLED;
 }
 
+fn update_button_label() -> &'static str {
+    match update::state() {
+        update::Upd::Available(_) => "Install update",
+        update::Upd::Downloading => "Downloading…",
+        update::Upd::Ready(_) => "Restart to update",
+        update::Upd::Checking => "Checking…",
+        _ => "Check for updates",
+    }
+}
+
+fn update_line() -> (String, u32) {
+    match update::state() {
+        update::Upd::Idle | update::Upd::Checking => ("Checking for updates…".to_string(), COLOR_INK2),
+        update::Upd::Latest => (format!("Version {}  ·  up to date", APP_VERSION), COLOR_INK2),
+        update::Upd::Available(r) => (format!("Update available: v{}  ·  you have {}", r.version, APP_VERSION), COLOR_INK),
+        update::Upd::Downloading => ("Downloading update…".to_string(), COLOR_INK2),
+        update::Upd::Ready(v) => (format!("Update v{} downloaded and verified. Restart to apply.", v), COLOR_INK),
+        update::Upd::Failed(e) => (format!("Update check: {}", e), COLOR_INK2),
+    }
+}
+
+fn apply_update() {
+    let a = app();
+    let cur = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            a.log.append(&format!("{} update failed: {}", now_stamp(), e));
+            refresh();
+            return;
+        }
+    };
+    let dir = cur.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let newp = dir.join("falkoro-unreal-mcp.update.exe");
+    let oldp = dir.join("falkoro-unreal-mcp.old.exe");
+    if !newp.exists() {
+        a.log.append(&format!("{} update file missing", now_stamp()));
+        refresh();
+        return;
+    }
+    let _ = std::fs::remove_file(&oldp);
+    if let Err(e) = std::fs::rename(&cur, &oldp) {
+        a.log.append(&format!("{} update failed: {}", now_stamp(), e));
+        refresh();
+        return;
+    }
+    if let Err(e) = std::fs::rename(&newp, &cur) {
+        let _ = std::fs::rename(&oldp, &cur);
+        a.log.append(&format!("{} update failed: {}", now_stamp(), e));
+        refresh();
+        return;
+    }
+    let ver = a.upd_version.clone();
+    match probe::start_process(&[cur.to_string_lossy().into_owned(), "--after-update".to_string()]) {
+        Ok(_) => {
+            a.log.append(&format!("{} updated to v{} at {}", now_stamp(), ver, now_hm()));
+            unsafe {
+                PostQuitMessage(0);
+            }
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&cur);
+            let _ = std::fs::rename(&oldp, &cur);
+            a.log.append(&format!("{} update restart failed: {}", now_stamp(), e));
+            refresh();
+        }
+    }
+}
+
 fn on_command(id: usize) {
     let a = app();
     match id {
         ID_RELOAD => {
             a.reload_config(&format!("config reloaded at {}", now_hm()));
         }
+        ID_UPDATE => {
+            match update::state() {
+                update::Upd::Available(rel) => {
+                    let dest = std::env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|d| d.join("falkoro-unreal-mcp.update.exe")));
+                    if let Some(dest) = dest {
+                        a.upd_version = rel.version.clone();
+                        update::spawn_download(rel, dest);
+                    }
+                }
+                update::Upd::Ready(_) => apply_update(),
+                update::Upd::Checking | update::Upd::Downloading => {}
+                _ => {
+                    a.last_check = Some(std::time::Instant::now());
+                    update::spawn_check(APP_VERSION.to_string());
+                }
+            }
+            refresh();
+        }
         ID_ABOUT => unsafe {
             let body = format!(
-                "{}\r\nVersion {}\r\n\r\nShows the local Unreal Engine MCP servers listed in config.toml, which editor, project and pid owns the port, and how to stop them.\r\n\r\nStop MCP only never touches the editor: it copies the editor console command ModelContextProtocol.StopServer so you can run it in the editor yourself. The Unreal Editor entry has allow_terminate = false, so this app never ends the editor. Other entries that allow it keep their own confirmed stop, which ends that process and its unsaved work.\r\n\r\nLoopback only (127.0.0.1 / ::1). Never reads tokens or credentials. Never starts anything by itself.\r\n\r\nMemory: polls every {} s with Win32 calls only, no helper processes; the log file is capped at 256 KB.\r\n\r\nConfig: {}\r\nLog: {}",
+                "{}\r\nVersion {}\r\n\r\nShows whether each local Unreal Engine MCP server listed in config.toml is running and how to stop it.\r\n\r\nStop MCP only never touches the editor: it copies the editor console command ModelContextProtocol.StopServer so you can run it in the editor yourself. The Unreal Editor entry has allow_terminate = false, so this app never ends the editor. Other entries that allow it keep their own confirmed stop, which ends that process and its unsaved work.\r\n\r\nLoopback only (127.0.0.1 / ::1). Never reads tokens or credentials. Never starts anything by itself.\r\n\r\nUpdates: checked over HTTPS from the public GitHub releases of github.com/falkoro/falkoro-unreal-mcp. An update replaces only this app's own exe and restarts the app, never an editor.\r\n\r\nMemory: polls every {} s with Win32 calls only, no helper processes; the log file is capped at 256 KB.\r\n\r\nConfig: {}\r\nLog: {}",
                 APP_NAME,
                 APP_VERSION,
                 a.poll_ms / 1000,
@@ -1489,10 +1554,38 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 .ok();
             if mtime != a.config_mtime {
                 a.reload_config(&format!("config reloaded at {}", now_hm()));
-            } else if a.probe_all() {
-                a.resize_to_content();
-                a.layout();
-                InvalidateRect(hwnd, std::ptr::null(), 0);
+            } else {
+                let mut changed = a.probe_all();
+                let st = update::state();
+                let tag = match &st {
+                    update::Upd::Idle => "idle".to_string(),
+                    update::Upd::Checking => "checking".to_string(),
+                    update::Upd::Latest => "latest".to_string(),
+                    update::Upd::Available(r) => format!("avail:{}", r.version),
+                    update::Upd::Downloading => "downloading".to_string(),
+                    update::Upd::Ready(v) => format!("ready:{}", v),
+                    update::Upd::Failed(e) => format!("failed:{}", e),
+                };
+                if tag != a.last_upd_tag {
+                    match &st {
+                        update::Upd::Available(r) => a.log.append(&format!("{} update available: v{}", now_stamp(), r.version)),
+                        update::Upd::Ready(v) => a.log.append(&format!("{} update v{} downloaded and verified", now_stamp(), v)),
+                        update::Upd::Failed(e) => a.log.append(&format!("{} update check: {}", now_stamp(), e)),
+                        _ => {}
+                    }
+                    a.last_upd_tag = tag;
+                    changed = true;
+                }
+                if a.last_check.map_or(true, |t| t.elapsed().as_secs() >= UPDATE_EVERY_SECS) {
+                    a.last_check = Some(std::time::Instant::now());
+                    update::spawn_check(APP_VERSION.to_string());
+                    changed = true;
+                }
+                if changed {
+                    a.resize_to_content();
+                    a.layout();
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
             }
             0
         }
@@ -1615,14 +1708,31 @@ fn main() {
             self_mem_priv: 0,
             work_area_h: GetSystemMetrics(SM_CYSCREEN),
             applied_layout: Vec::new(),
+            last_upd_tag: String::new(),
+            last_check: None,
+            upd_version: String::new(),
         });
 
         let a = app();
         a.make_button(ID_RELOAD, BtnKind::Reload, 0, "Reload");
         a.make_button(ID_ABOUT, BtnKind::About, 0, "About");
+        a.make_button(ID_UPDATE, BtnKind::Update, 0, update_button_label());
 
         a.reload_config("");
         ShowWindow(hwnd, SW_SHOW);
+        {
+            let a = app();
+            if std::env::args().any(|x| x == "--after-update") {
+                a.log.append(&format!("{} updated to v{} at {}", now_stamp(), APP_VERSION, now_hm()));
+            }
+            if let Ok(cur) = std::env::current_exe() {
+                if let Some(d) = cur.parent() {
+                    let _ = std::fs::remove_file(d.join("falkoro-unreal-mcp.old.exe"));
+                }
+            }
+            a.last_check = Some(std::time::Instant::now());
+            update::spawn_check(APP_VERSION.to_string());
+        }
         UpdateWindow(hwnd);
 
         let mut msg: windows_sys::Win32::UI::WindowsAndMessaging::MSG = std::mem::zeroed();

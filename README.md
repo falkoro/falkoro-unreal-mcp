@@ -14,6 +14,10 @@ Double-click `falkoro-unreal-mcp.exe` (or build it, see below). `config.toml` an
 
 Calm editorial list: paper background, hairline rows, no cards, no pills, no badges. Running is shown by the green dot icon alone; only STOPPED and CONFIG PROBLEM carry a word. One ink button per row, everything else is type. Title Segoe UI Semibold 27px, server name 17px, metadata in Cascadia Mono, small tracked uppercase labels. Secondary text is `#282F38` (12.4:1 on paper) and tertiary `#3A424C` (9.3:1), measured on the rendered window; the two promises in the subtitle, **loopback only** and **starts nothing by itself**, are set in ink semibold (16.4:1), and the caption under the stop button ("Never closes the editor") uses the 12.4:1 secondary tone. Brick red appears only in the confirmed stop panel of an independent test process. Design board: `design/mockup.png` (+ `mockup.html`). Patterns translated from 21st.dev: shadcn Item, corr Key Value List, Origin UI table without heavy dividers, minimal status dot.
 
+## Updates
+
+The app checks the public GitHub releases of `github.com/falkoro/falkoro-unreal-mcp` over HTTPS on start and every 6 hours (and with **Check for updates**). The line under the subtitle says `Version 0.2.0 · up to date` or `Update available: vX.Y.Z` with an **Install update** button. Install downloads `falkoro-unreal-mcp.exe` and its `.sha256` file from the release, verifies the SHA-256 with Windows BCrypt and that the file is a Windows executable, and stages it next to the app. **Restart to update** then renames the running exe to `.old.exe`, puts the verified exe in place, starts it with `--after-update` and exits; the new instance logs `updated to vX.Y.Z at HH:MM` and removes `.old.exe`. Any failure (no network, wrong checksum, rename or start error) leaves the running app and its exe untouched and shows the reason. An update replaces only this app, never an editor. This is the only outbound connection the app makes; status checks stay on loopback.
+
 ## Refresh and flicker
 
 ## App icon
@@ -22,7 +26,7 @@ Calm editorial list: paper background, hairline rows, no cards, no pills, no bad
 
 ## Stopping
 
-- **Unreal Editor entry — manual, never terminates.** The MCP server lives inside the editor. The entry has `allow_terminate = false`, so the app has no control that ends the editor. **Stop MCP only** opens an inline panel with the editor console command `ModelContextProtocol.StopServer`, a **Copy command** button, and the restart command `ModelContextProtocol.StartServer 8013`. You run it in the Unreal Editor console (`~`); the editor stays open and unsaved work is untouched. The app never reads tokens or credentials and never expands access.
+- **Unreal Editor entry — manual, never terminates.** The MCP server lives inside the editor. The entry has `allow_terminate = false`, so the app has no control that ends the editor. **Stop MCP only** (caption: "Stops only the MCP server. Editor stays open.") opens an inline panel with the editor console command `ModelContextProtocol.StopServer`, a **Copy command** button, and the restart command `ModelContextProtocol.StartServer 8013`. You run it in the Unreal Editor console (`~`); the editor stays open and unsaved work is untouched. The app never reads tokens or credentials and never expands access.
 - **Independent test processes** (entries without `mcp_stop_command`, `allow_terminate` default true) keep their own stop: Stop → one confirmation (Confirm … / Cancel) → process check against `stop_process` + `stop_match` → stop → port closed → log line `stopped by Falkoro Unreal MCP at HH:MM` in `falkoro-unreal-mcp.log` and LAST ACTION.
 - **Start** (optional): only when `start` is configured, only after its own confirmation. Nothing is ever started by itself.
 
@@ -61,7 +65,7 @@ The file is re-read automatically when it changes (or with **Reload**).
 
 ## Status
 
-The app watches exactly the `[[server]]` entries in `config.toml`: explicit loopback ports, no port scanning and no auto-discovery, so a server shows up only after it is listed. Every 2 s, Win32 only (`GetExtendedTcpTable` for the listening socket, `NtQueryInformationProcess` for the process command line): running icon, endpoint, exe, pid, project name and `.uproject` path. Loopback only; never reads tokens or session files; no network beyond the local listening-port table.
+The app watches exactly the `[[server]]` entries in `config.toml`: explicit loopback ports, no port scanning and no auto-discovery, so a server shows up only after it is listed. Every 2 s, Win32 only (`GetExtendedTcpTable` for the listening socket, `NtQueryInformationProcess` for the process command line): running icon, project name and endpoint (the `.uproject` path, exe name and pid are no longer shown). Loopback only; never reads tokens or session files; no network beyond the local listening-port table, except the HTTPS update check against the public GitHub releases described above.
 
 ## Memory
 

@@ -29,7 +29,7 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    AdjustWindowRectEx, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SendMessageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GetClientRect, GetMessageW, GetSystemMetrics, GetWindowRect, KillTimer, MessageBoxW,
     MoveWindow, PostQuitMessage, RegisterClassExW, SetTimer, SetWindowTextW, ShowWindow,
     TranslateMessage, CS_HREDRAW, CS_VREDRAW, MB_ICONINFORMATION, MB_OK, SM_CYSCREEN, SW_HIDE,
@@ -1514,10 +1514,7 @@ fn main() {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: inst,
-            hIcon: windows_sys::Win32::UI::WindowsAndMessaging::LoadIconW(
-                std::ptr::null_mut(),
-                windows_sys::Win32::UI::WindowsAndMessaging::IDI_APPLICATION,
-            ),
+            hIcon: LoadImageW(inst, 1 as *const u16, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR) as HICON,
             hCursor: windows_sys::Win32::UI::WindowsAndMessaging::LoadCursorW(
                 std::ptr::null_mut(),
                 windows_sys::Win32::UI::WindowsAndMessaging::IDC_ARROW,
@@ -1525,7 +1522,7 @@ fn main() {
             hbrBackground: std::ptr::null_mut(),
             lpszMenuName: std::ptr::null(),
             lpszClassName: class_name.as_ptr(),
-            hIconSm: std::ptr::null_mut(),
+            hIconSm: LoadImageW(inst, 1 as *const u16, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR) as HICON,
         };
         RegisterClassExW(&wc);
 
@@ -1546,6 +1543,14 @@ fn main() {
         );
         if hwnd.is_null() {
             return;
+        }
+        let big_icon = LoadImageW(inst, 1 as *const u16, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
+        let small_icon = LoadImageW(inst, 1 as *const u16, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+        if !big_icon.is_null() {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, big_icon as isize);
+        }
+        if !small_icon.is_null() {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small_icon as isize);
         }
 
         APP = Some(App {

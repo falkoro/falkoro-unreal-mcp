@@ -14,6 +14,10 @@ Double-click `falkoro-unreal-mcp.exe` (or build it, see below). `config.toml` an
 
 Calm editorial list: paper background, hairline rows, no cards, no pills, no badges. Running is shown by the green dot icon alone; only STOPPED and CONFIG PROBLEM carry a word. One ink button per row, everything else is type. Title Segoe UI Semibold 27px, server name 17px, metadata in Cascadia Mono, small tracked uppercase labels. Secondary text is `#38404A` (9.6:1 on paper) and tertiary `#4A525C` (7.3:1), both well above 4.5:1 at 12px. Brick red appears only in the confirmed stop panel of an independent test process. Design board: `design/mockup.png` (+ `mockup.html`). Patterns translated from 21st.dev: shadcn Item, corr Key Value List, Origin UI table without heavy dividers, minimal status dot.
 
+## App icon
+
+`assets/app.ico` is the Ink & Paper mark: an ink rounded tile with a paper console prompt `>_` and the green status dot, so the icon says the same thing as the window. It is drawn at 1024 px and exported at 16, 20, 24, 32, 40, 48, 64 and 256 px (`design/icon-preview.png` shows each size on paper and on a dark taskbar). `build.rs` compiles `resources.rc` with the Windows SDK `rc.exe` and links the icon into the exe (Explorer file icon); `src/main.rs` loads resource id 1 for the window class and sends `WM_SETICON` for the title bar and taskbar button. If `rc.exe` is missing the build still succeeds, only the exe resource is skipped.
+
 ## Stopping
 
 - **Unreal Editor entry — manual, never terminates.** The MCP server lives inside the editor. The entry has `allow_terminate = false`, so the app has no control that ends the editor. **Stop MCP only** opens an inline panel with the editor console command `ModelContextProtocol.StopServer`, a **Copy command** button, and the restart command `ModelContextProtocol.StartServer 8013`. You run it in the Unreal Editor console (`~`); the editor stays open and unsaved work is untouched. The app never reads tokens or credentials and never expands access.
@@ -72,7 +76,7 @@ cargo build --release --offline
 copy target\release\falkoro-unreal-mcp.exe .
 ```
 
-Dependencies: `windows-sys` (Win32 FFI), `toml` + `serde` (config only). Release exe about 320 KB.
+Dependencies: `windows-sys` (Win32 FFI), `toml` + `serde` (config only). Release exe about 370 KB (about 320 KB of code plus the icon resource).
 
 ## License
 

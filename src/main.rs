@@ -34,7 +34,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MoveWindow, PostQuitMessage, RegisterClassExW, SetTimer, SetWindowTextW, ShowWindow,
     TranslateMessage, CS_HREDRAW, CS_VREDRAW, MB_ICONINFORMATION, MB_OK, SM_CYSCREEN, SW_HIDE,
     SW_SHOW, WM_COMMAND, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE,
-    WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
     WS_VISIBLE,
 };
 
@@ -48,8 +48,8 @@ const fn rgb(r: u32, g: u32, b: u32) -> u32 {
 const COLOR_PAPER: u32 = rgb(246, 245, 242);
 const COLOR_CHIP: u32 = rgb(236, 234, 228);
 const COLOR_INK: u32 = rgb(20, 24, 29);
-const COLOR_INK2: u32 = rgb(56, 64, 74);
-const COLOR_INK3: u32 = rgb(74, 82, 92);
+const COLOR_INK2: u32 = rgb(40, 47, 56);
+const COLOR_INK3: u32 = rgb(58, 66, 76);
 const COLOR_LINE: u32 = rgb(225, 222, 214);
 const COLOR_GREEN: u32 = rgb(27, 107, 71);
 const COLOR_DOT_OFF: u32 = rgb(138, 145, 153);
@@ -121,6 +121,7 @@ struct Btn {
 struct Fonts {
     title: HFONT,
     subtitle: HFONT,
+    subtitle_strong: HFONT,
     name: HFONT,
     body: HFONT,
     small: HFONT,
@@ -157,10 +158,11 @@ impl Fonts {
         };
         Fonts {
             title: mk(27.0, FW_SEMIBOLD, "Segoe UI"),
-            subtitle: mk(13.0, FW_NORMAL, "Segoe UI"),
+            subtitle: mk(13.5, FW_NORMAL, "Segoe UI"),
+            subtitle_strong: mk(13.5, FW_SEMIBOLD, "Segoe UI"),
             name: mk(17.0, FW_SEMIBOLD, "Segoe UI"),
             body: mk(13.0, FW_NORMAL, "Segoe UI"),
-            small: mk(12.0, FW_NORMAL, "Segoe UI"),
+            small: mk(12.5, FW_NORMAL, "Segoe UI"),
             state: mk(10.5, FW_SEMIBOLD, "Segoe UI"),
             mono: mk(12.5, FW_NORMAL, "Cascadia Mono"),
             mono_small: mk(12.0, FW_NORMAL, "Cascadia Mono"),
@@ -211,6 +213,7 @@ struct App {
     self_mem_ws: usize,
     self_mem_priv: usize,
     work_area_h: i32,
+    applied_layout: Vec<(isize, bool, String, i32, i32, i32, i32)>,
 }
 
 #[allow(static_mut_refs)]
@@ -280,7 +283,10 @@ impl App {
         self.px(LIST_TOP) + self.list_height() + self.px(FOOTER_H)
     }
 
-    fn probe_all(&mut self) {
+    fn probe_all(&mut self) -> bool {
+        let mut changed = false;
+        let old_ws = (self.self_mem_ws as f64 / 1048576.0 * 10.0).round() as i64;
+        let old_priv = (self.self_mem_priv as f64 / 1048576.0 * 10.0).round() as i64;
         for s in &mut self.servers {
             if s.cfg.port == 0 {
                 continue;
@@ -289,11 +295,15 @@ impl App {
                 Some(pid) => {
                     if !s.running || s.pid != pid || s.info.pid != pid {
                         s.info = probe::process_info(pid);
+                        changed = true;
                     }
                     s.running = true;
                     s.pid = pid;
                 }
                 None => {
+                    if s.running || s.pid != 0 || s.info.pid != 0 {
+                        changed = true;
+                    }
                     s.running = false;
                     s.pid = 0;
                     if s.info.pid != 0 {
@@ -305,6 +315,9 @@ impl App {
         let (ws, priv_ws) = probe::self_memory();
         self.self_mem_ws = ws;
         self.self_mem_priv = priv_ws;
+        let new_ws = (ws as f64 / 1048576.0 * 10.0).round() as i64;
+        let new_priv = (priv_ws as f64 / 1048576.0 * 10.0).round() as i64;
+        changed || new_ws != old_ws || new_priv != old_priv
     }
 
     fn matches_stop_rule(&self, row: usize, info: &ProcInfo) -> Result<(), String> {
@@ -405,7 +418,7 @@ impl App {
             .content_height()
             .min(self.work_area_h - self.px(24.0));
         let want_w = self.px(WIN_W);
-        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
         let mut rc = RECT {
             left: 0,
             top: 0,
@@ -423,7 +436,9 @@ impl App {
             } else {
                 (80, 60)
             };
-            MoveWindow(self.hwnd, x, y, w, h, 1);
+            if cur.right - cur.left != w || cur.bottom - cur.top != h {
+                MoveWindow(self.hwnd, x, y, w, h, 1);
+            }
         }
     }
 
@@ -584,19 +599,40 @@ impl App {
         unsafe {
             ReleaseDC(self.hwnd, screen_dc);
         }
+        let mut next: Vec<(isize, bool, String, i32, i32, i32, i32)> = Vec::new();
         for hwnd in hidden {
-            unsafe {
-                ShowWindow(hwnd, SW_HIDE);
-            }
+            next.push((hwnd as isize, false, String::new(), 0, 0, 0, 0));
         }
         for (hwnd, _visible, text, x, y, w, h) in specs {
+            next.push((hwnd as isize, true, text, x, y, w, h));
+        }
+        let prev = std::mem::take(&mut self.applied_layout);
+        for (key, visible, text, x, y, w, h) in &next {
+            let hwnd = *key as HWND;
+            let old = prev.iter().find(|p| p.0 == *key);
+            let same_rect = old.map_or(false, |p| p.1 && p.3 == *x && p.4 == *y && p.5 == *w && p.6 == *h);
+            let same_text = old.map_or(false, |p| p.1 && p.2 == *text);
+            let was_visible = old.map_or(false, |p| p.1);
             unsafe {
-                MoveWindow(hwnd, x, y, w, h, 1);
-                SetWindowTextW(hwnd, probe::w(&text).as_ptr());
-                EnableWindow(hwnd, 1);
-                ShowWindow(hwnd, SW_SHOW);
+                if !*visible {
+                    if was_visible {
+                        ShowWindow(hwnd, SW_HIDE);
+                    }
+                    continue;
+                }
+                if !same_rect {
+                    MoveWindow(hwnd, *x, *y, *w, *h, 1);
+                }
+                if !same_text {
+                    SetWindowTextW(hwnd, probe::w(text).as_ptr());
+                }
+                if !was_visible {
+                    EnableWindow(hwnd, 1);
+                    ShowWindow(hwnd, SW_SHOW);
+                }
             }
         }
+        self.applied_layout = next;
     }
 }
 
@@ -745,14 +781,22 @@ fn paint(hwnd: HWND) {
         tr.top = px(64.0) - scroll;
         tr.bottom = px(84.0) - scroll;
         tr.right = cw - pad;
-        draw_text(
-            memdc,
-            a.fonts.subtitle,
-            COLOR_INK2,
-            "Local Unreal Engine MCP servers  ·  loopback only  ·  starts nothing by itself",
-            &mut tr,
-            DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
-        );
+        let mut sx = pad;
+        for (seg, font, color) in [
+            ("Local Unreal Engine MCP servers", &a.fonts.subtitle, COLOR_INK2),
+            ("  ·  ", &a.fonts.subtitle, COLOR_INK3),
+            ("loopback only", &a.fonts.subtitle_strong, COLOR_INK),
+            ("  ·  ", &a.fonts.subtitle, COLOR_INK3),
+            ("starts nothing by itself", &a.fonts.subtitle_strong, COLOR_INK),
+        ] {
+            let mut sr = RECT { left: sx, top: tr.top, right: cw - pad, bottom: tr.bottom };
+            let w = text_width(memdc, *font, seg);
+            if sx + w > cw - pad {
+                break;
+            }
+            draw_text(memdc, *font, color, seg, &mut sr, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+            sx += w;
+        }
 
         let top_line = RECT {
             left: pad,
@@ -1044,7 +1088,7 @@ fn paint(hwnd: HWND) {
                     right: action_right,
                     bottom: top + px(110.0),
                 };
-                draw_text(memdc, a.fonts.small, COLOR_INK3, &caption, &mut cr, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                draw_text(memdc, a.fonts.small, COLOR_INK2, &caption, &mut cr, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             } else if sv.running && sv.cfg.mcp_stop_command.is_some() && !(sv.cfg.allow_terminate && sv.cfg.stop_process.is_some()) {
                 let mut cr = RECT {
                     left: action_right - px(220.0),
@@ -1052,7 +1096,7 @@ fn paint(hwnd: HWND) {
                     right: action_right,
                     bottom: top + px(110.0),
                 };
-                draw_text(memdc, a.fonts.small, COLOR_INK3, "Never closes the editor", &mut cr, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                draw_text(memdc, a.fonts.small, COLOR_INK2, "Never closes the editor", &mut cr, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
             }
 
             let bottom_line = RECT {
@@ -1445,8 +1489,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 .ok();
             if mtime != a.config_mtime {
                 a.reload_config(&format!("config reloaded at {}", now_hm()));
-            } else {
-                a.probe_all();
+            } else if a.probe_all() {
+                a.resize_to_content();
                 a.layout();
                 InvalidateRect(hwnd, std::ptr::null(), 0);
             }
@@ -1526,7 +1570,7 @@ fn main() {
         };
         RegisterClassExW(&wc);
 
-        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
         let hwnd = CreateWindowExW(
             0,
             class_name.as_ptr(),
@@ -1570,6 +1614,7 @@ fn main() {
             self_mem_ws: 0,
             self_mem_priv: 0,
             work_area_h: GetSystemMetrics(SM_CYSCREEN),
+            applied_layout: Vec::new(),
         });
 
         let a = app();

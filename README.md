@@ -12,7 +12,9 @@ Double-click `falkoro-unreal-mcp.exe` (or build it, see below). `config.toml` an
 
 ## Design — Ink & Paper
 
-Calm editorial list: paper background, hairline rows, no cards, no pills, no badges. Running is shown by the green dot icon alone; only STOPPED and CONFIG PROBLEM carry a word. One ink button per row, everything else is type. Title Segoe UI Semibold 27px, server name 17px, metadata in Cascadia Mono, small tracked uppercase labels. Secondary text is `#38404A` (9.6:1 on paper) and tertiary `#4A525C` (7.3:1), both well above 4.5:1 at 12px. Brick red appears only in the confirmed stop panel of an independent test process. Design board: `design/mockup.png` (+ `mockup.html`). Patterns translated from 21st.dev: shadcn Item, corr Key Value List, Origin UI table without heavy dividers, minimal status dot.
+Calm editorial list: paper background, hairline rows, no cards, no pills, no badges. Running is shown by the green dot icon alone; only STOPPED and CONFIG PROBLEM carry a word. One ink button per row, everything else is type. Title Segoe UI Semibold 27px, server name 17px, metadata in Cascadia Mono, small tracked uppercase labels. Secondary text is `#282F38` (12.4:1 on paper) and tertiary `#3A424C` (9.3:1), measured on the rendered window; the two promises in the subtitle, **loopback only** and **starts nothing by itself**, are set in ink semibold (16.4:1), and the caption under the stop button ("Never closes the editor") uses the 12.4:1 secondary tone. Brick red appears only in the confirmed stop panel of an independent test process. Design board: `design/mockup.png` (+ `mockup.html`). Patterns translated from 21st.dev: shadcn Item, corr Key Value List, Origin UI table without heavy dividers, minimal status dot.
+
+## Refresh and flicker
 
 ## App icon
 
@@ -59,13 +61,13 @@ The file is re-read automatically when it changes (or with **Reload**).
 
 ## Status
 
-Every 2 s, Win32 only (`GetExtendedTcpTable` for the listening socket, `NtQueryInformationProcess` for the process command line): running icon, endpoint, exe, pid, project name and `.uproject` path. Loopback only; never reads tokens or session files; no network beyond the local listening-port table.
+The app watches exactly the `[[server]]` entries in `config.toml`: explicit loopback ports, no port scanning and no auto-discovery, so a server shows up only after it is listed. Every 2 s, Win32 only (`GetExtendedTcpTable` for the listening socket, `NtQueryInformationProcess` for the process command line): running icon, endpoint, exe, pid, project name and `.uproject` path. Loopback only; never reads tokens or session files; no network beyond the local listening-port table.
 
 ## Memory
 
 - No helper processes (no PowerShell, netstat or tasklist); every check is a direct Win32 call and handles are closed each tick.
 - Poll buffers are small and freed per tick; the log file is capped at 256 KB (trimmed to 128 KB); the config is refused above 256 KB; the window keeps only the last action line in memory.
-- Measured on Windows 11 (150% scaling): about 2 MB private memory and 13–14 MB working set, flat over a minute of polling; about 145 handles.
+- Measured on Windows 11 (150% scaling): about 1.8–2.1 MB private memory and 12–14 MB working set, flat over a minute of polling; about 147 handles.
 - The footer shows the app's own working set and private memory.
 
 ## Build

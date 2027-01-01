@@ -1,0 +1,79 @@
+# Falkoro Unreal MCP
+
+A small native Windows taskbar app in Rust that shows the local Unreal Engine MCP servers on this PC and how to stop them, so a running editor MCP server is never forgotten.
+
+The first entry is the Unreal Editor's own MCP server on `127.0.0.1:8013` (`-ModelContextProtocolPort=8013`). More servers are added by one `[[server]]` entry in `config.toml`.
+
+![Ink & Paper design board](design/mockup.png)
+
+## Run
+
+Double-click `falkoro-unreal-mcp.exe` (or build it, see below). `config.toml` and `falkoro-unreal-mcp.log` live next to the exe. Copy `config.example.toml` to `config.toml` and adjust the editor and project paths for your machine. The window sits in the taskbar.
+
+## Design — Ink & Paper
+
+Calm editorial list: paper background, hairline rows, no cards, no pills, no badges. Running is shown by the green dot icon alone; only STOPPED and CONFIG PROBLEM carry a word. One ink button per row, everything else is type. Title Segoe UI Semibold 27px, server name 17px, metadata in Cascadia Mono, small tracked uppercase labels. Secondary text is `#38404A` (9.6:1 on paper) and tertiary `#4A525C` (7.3:1), both well above 4.5:1 at 12px. Brick red appears only in the confirmed stop panel of an independent test process. Design board: `design/mockup.png` (+ `mockup.html`). Patterns translated from 21st.dev: shadcn Item, corr Key Value List, Origin UI table without heavy dividers, minimal status dot.
+
+## Stopping
+
+- **Unreal Editor entry — manual, never terminates.** The MCP server lives inside the editor. The entry has `allow_terminate = false`, so the app has no control that ends the editor. **Stop MCP only** opens an inline panel with the editor console command `ModelContextProtocol.StopServer`, a **Copy command** button, and the restart command `ModelContextProtocol.StartServer 8013`. You run it in the Unreal Editor console (`~`); the editor stays open and unsaved work is untouched. The app never reads tokens or credentials and never expands access.
+- **Independent test processes** (entries without `mcp_stop_command`, `allow_terminate` default true) keep their own stop: Stop → one confirmation (Confirm … / Cancel) → process check against `stop_process` + `stop_match` → stop → port closed → log line `stopped by Falkoro Unreal MCP at HH:MM` in `falkoro-unreal-mcp.log` and LAST ACTION.
+- **Start** (optional): only when `start` is configured, only after its own confirmation. Nothing is ever started by itself.
+
+## config.toml
+
+```toml
+poll_seconds = 2
+
+[[server]]
+name = "Unreal Editor MCP"
+host = "127.0.0.1"            # loopback only: 127.0.0.1, localhost, ::1. Anything else is refused.
+port = 8013
+start = ["C:/Program Files/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor.exe", "C:/Projects/MyGame/MyGame.uproject", "-nosound", "-nosplash", "-ModelContextProtocolPort=8013"]
+stop_process = "UnrealEditor.exe"
+stop_match = "MyGame.uproject"
+mcp_stop_command = "ModelContextProtocol.StopServer"
+mcp_restart_command = "ModelContextProtocol.StartServer 8013"
+allow_terminate = false       # this app never ends the editor
+```
+
+A plain test entry:
+
+```toml
+[[server]]
+name = "Dummy test listener"
+host = "127.0.0.1"
+port = 8099
+stop_process = "pythonw.exe"      # exe the owning process must have
+stop_match = "dummy_mcp.py"       # optional substring of its command line
+stop_button = "Stop dummy"
+stop_side_effect = "Ends the test process"
+stop_warning = "This ends the dummy test listener process. Unsaved work in it will be lost."
+```
+
+The file is re-read automatically when it changes (or with **Reload**).
+
+## Status
+
+Every 2 s, Win32 only (`GetExtendedTcpTable` for the listening socket, `NtQueryInformationProcess` for the process command line): running icon, endpoint, exe, pid, project name and `.uproject` path. Loopback only; never reads tokens or session files; no network beyond the local listening-port table.
+
+## Memory
+
+- No helper processes (no PowerShell, netstat or tasklist); every check is a direct Win32 call and handles are closed each tick.
+- Poll buffers are small and freed per tick; the log file is capped at 256 KB (trimmed to 128 KB); the config is refused above 256 KB; the window keeps only the last action line in memory.
+- Measured on Windows 11 (150% scaling): about 2 MB private memory and 13–14 MB working set, flat over a minute of polling; about 145 handles.
+- The footer shows the app's own working set and private memory.
+
+## Build
+
+```
+set PATH=%PATH%;%USERPROFILE%\.cargo\bin
+cargo build --release --offline
+copy target\release\falkoro-unreal-mcp.exe .
+```
+
+Dependencies: `windows-sys` (Win32 FFI), `toml` + `serde` (config only). Release exe about 320 KB.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party crates: `windows-sys`, `serde`, `toml` (MIT / Apache-2.0).

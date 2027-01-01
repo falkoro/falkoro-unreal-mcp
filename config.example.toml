@@ -1,0 +1,30 @@
+# Copy to config.toml next to the exe. Loopback hosts only (127.0.0.1, localhost, ::1).
+# Nothing is started automatically; Start is a button you press.
+
+poll_seconds = 2
+
+[[server]]
+name = "Unreal Editor MCP"
+host = "127.0.0.1"
+port = 8013
+# Adjust the editor path and your .uproject path. The port flag is the editor's own MCP server port.
+start = ["C:/Program Files/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor.exe", "C:/Projects/MyGame/MyGame.uproject", "-nosound", "-nosplash", "-ModelContextProtocolPort=8013"]
+stop_process = "UnrealEditor.exe"
+stop_match = "MyGame.uproject"
+# The MCP server lives inside the editor. Stop MCP only never ends the editor: it copies the
+# editor console command so you run it in the editor yourself. The app never reads tokens.
+allow_terminate = false
+mcp_stop_command = "ModelContextProtocol.StopServer"
+mcp_restart_command = "ModelContextProtocol.StartServer 8013"
+
+# Any other local MCP server can be added the same way. Without mcp_stop_command an entry gets
+# its own confirmed stop (Stop -> confirm -> end process -> wait for the port to close -> log line).
+# [[server]]
+# name = "My test listener"
+# host = "127.0.0.1"
+# port = 8099
+# stop_process = "pythonw.exe"
+# stop_match = "my_listener.py"
+# stop_button = "Stop listener"
+# stop_side_effect = "Ends the listener process"
+# stop_warning = "This ends the listener process. Unsaved work in it will be lost."

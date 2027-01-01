@@ -1,0 +1,6 @@
+/target/
+*.exe
+*.log
+/config.toml
+/proof/
+/.playwright-mcp/

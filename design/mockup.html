@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Falkoro Unreal MCP — design</title>
+<style>
+  :root {
+    --paper: #F6F5F2;
+    --chip: #ECEAE4;
+    --ink: #14181D;
+    --ink2: #38404A;
+    --ink3: #4A525C;
+    --line: #E1DED6;
+    --green: #1B6B47;
+    --dot-off: #8A9199;
+    --brick: #9A3A30;
+    --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: #DCDAD4; }
+  body { font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; padding: 36px; width: 1240px; }
+  .board-title { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+  .board-sub { font-size: 12.5px; color: var(--ink2); margin-bottom: 22px; }
+  .frame-label { font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--ink2); margin: 26px 0 10px 2px; }
+  .win { width: 1168px; background: var(--paper); border-radius: 10px; overflow: hidden; box-shadow: 0 1px 0 rgba(0,0,0,.08), 0 12px 32px rgba(20,24,29,.16); }
+  .bar { height: 40px; display: flex; align-items: center; padding: 0 0 0 18px; background: #FBFAF8; border-bottom: 1px solid var(--line); }
+  .bar .t { font-size: 12px; color: var(--ink2); flex: 1; }
+  .bar .c { display: flex; height: 40px; }
+  .bar .c div { width: 46px; display: grid; place-items: center; font-size: 11px; color: var(--ink3); }
+  .body { padding: 34px 44px 0; }
+  .head { display: flex; align-items: flex-start; }
+  .head h1 { font-size: 27px; font-weight: 600; letter-spacing: -0.4px; line-height: 1.1; }
+  .head .sub { font-size: 13px; color: var(--ink2); margin-top: 8px; }
+  .head .links { margin-left: auto; display: flex; gap: 22px; font-size: 13px; color: var(--ink2); padding-top: 6px; }
+  .head .links span { border-bottom: 1px solid transparent; padding-bottom: 2px; }
+  .list { margin-top: 28px; border-top: 1px solid var(--line); }
+  .row { display: grid; grid-template-columns: 22px 1fr 200px; column-gap: 14px; padding: 22px 0 22px; border-bottom: 1px solid var(--line); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 7px; }
+  .dot.on { background: var(--green); }
+  .dot.off { border: 1.5px solid var(--dot-off); background: transparent; width: 8px; height: 8px; }
+  .name { font-size: 17px; font-weight: 600; letter-spacing: -0.1px; line-height: 1.25; }
+  .meta { margin-top: 10px; font-family: var(--mono); font-size: 12.5px; color: var(--ink); line-height: 1.55; }
+  .meta .sep { color: var(--ink3); padding: 0 4px; }
+  .meta .soft { color: var(--ink2); }
+  .meta .path { color: var(--ink3); font-size: 12px; }
+  .kv { margin-top: 4px; font-size: 13px; color: var(--ink2); }
+  .kv b { font-weight: 600; color: var(--ink); }
+  .act { text-align: right; }
+  .state { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
+  .state.on { color: var(--green); }
+  .state.off { color: var(--ink3); }
+  .btn { display: inline-block; margin-top: 12px; height: 36px; line-height: 36px; padding: 0 18px; border-radius: 7px; font-size: 13px; font-weight: 600; }
+  .btn.solid { background: var(--ink); color: #FFFFFF; }
+  .btn.outline { border: 1px solid #C6C3BB; color: var(--ink); background: transparent; }
+  .cap { margin-top: 9px; font-size: 11.5px; color: var(--ink3); }
+  /* manual panel */
+  .manual { grid-column: 2 / 4; margin-top: 16px; border-left: 2px solid var(--ink); padding: 2px 0 2px 18px; }
+  .manual .lab { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--ink3); }
+  .manual .lead { font-size: 13px; color: var(--ink2); margin-top: 8px; }
+  .coderow { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+  .code { font-family: var(--mono); font-size: 13.5px; color: var(--ink); background: var(--chip); border-radius: 6px; padding: 9px 14px; }
+  .coderow .btn { margin-top: 0; height: 34px; line-height: 34px; }
+  .manual .hint { font-size: 12px; color: var(--ink3); margin-top: 10px; }
+  .manual .hint code { font-family: var(--mono); font-size: 12px; color: var(--ink2); }
+  .foot { display: flex; align-items: flex-end; padding: 16px 0 22px; }
+  .foot .fl { flex: 1; }
+  .foot .lab { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--ink3); }
+  .foot .line { font-size: 13px; color: var(--ink); margin-top: 6px; }
+  .foot .line.dim { color: var(--ink2); }
+  .foot .mem { font-size: 12px; color: var(--ink3); padding-bottom: 1px; }
+  .spec { margin-top: 30px; background: #FBFAF8; border-radius: 10px; padding: 24px 28px; display: grid; grid-template-columns: 1.1fr 1fr 1.2fr; gap: 28px; }
+  .spec h3 { font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--ink3); margin-bottom: 12px; }
+  .spec p, .spec li { font-size: 12.5px; color: var(--ink2); line-height: 1.65; }
+  .spec ul { list-style: none; }
+  .sw { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink2); font-family: var(--mono); margin-bottom: 7px; }
+  .sw i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0,0,0,.08); }
+</style>
+</head>
+<body>
+  <div class="board-title">Falkoro Unreal MCP — design proposal</div>
+  <div class="board-sub">Direction “Ink &amp; Paper”: calm editorial list, no cards, no pills, no badges. 21st.dev patterns translated: shadcn Item (title, metadata, trailing action), corr Key Value List (muted key, mono value), Origin UI table without heavy dividers, minimal status dot instead of badge: running is the green dot icon alone, only STOPPED carries a word.</div>
+
+  <div class="frame-label">A — two servers: Unreal Editor MCP running, a second entry stopped</div>
+  <div class="win">
+    <div class="bar"><div class="t">Falkoro Unreal MCP</div><div class="c"><div>—</div><div>☐</div><div>✕</div></div></div>
+    <div class="body">
+      <div class="head">
+        <div>
+          <h1>Falkoro Unreal MCP</h1>
+          <div class="sub">Local Unreal Engine MCP servers · loopback only · starts nothing by itself</div>
+        </div>
+        <div class="links"><span>Reload</span><span>About</span></div>
+      </div>
+      <div class="list">
+        <div class="row">
+          <div class="dot on"></div>
+          <div>
+            <div class="name">Unreal Editor MCP</div>
+            <div class="meta">127.0.0.1:8013<span class="sep">·</span>UnrealEditor.exe<span class="sep">·</span>pid 17584</div>
+            <div class="meta">Project <b style="font-family:var(--font);font-weight:600">MyGame</b> <span class="path">C:\Projects\MyGame\MyGame.uproject</span></div>
+          </div>
+          <div class="act">
+                        <div class="btn solid">Stop MCP only</div>
+            <div class="cap">Never closes the editor</div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="dot off"></div>
+          <div>
+            <div class="name">Base editor MCP</div>
+            <div class="meta" style="color:var(--ink2)">127.0.0.1:8000<span class="sep">·</span>nothing is listening</div>
+          </div>
+          <div class="act">
+            <div class="state off">Stopped</div>
+            <div class="btn outline">Start</div>
+          </div>
+        </div>
+      </div>
+      <div class="foot">
+        <div class="fl"><div class="lab">Last action</div><div class="line dim">Nothing stopped or started by this app yet.</div></div>
+        <div class="mem">Own memory 13.1 MB working set · 1.9 MB private</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame-label">B — Stop MCP only: the manual path, the editor stays open</div>
+  <div class="win">
+    <div class="bar"><div class="t">Falkoro Unreal MCP</div><div class="c"><div>—</div><div>☐</div><div>✕</div></div></div>
+    <div class="body">
+      <div class="head">
+        <div>
+          <h1>Falkoro Unreal MCP</h1>
+          <div class="sub">Local Unreal Engine MCP servers · loopback only · starts nothing by itself</div>
+        </div>
+        <div class="links"><span>Reload</span><span>About</span></div>
+      </div>
+      <div class="list">
+        <div class="row" style="grid-template-columns: 22px 1fr 200px;">
+          <div class="dot on"></div>
+          <div>
+            <div class="name">Unreal Editor MCP</div>
+            <div class="meta">127.0.0.1:8013<span class="sep">·</span>UnrealEditor.exe<span class="sep">·</span>pid 17584</div>
+            <div class="meta">Project <b style="font-family:var(--font);font-weight:600">MyGame</b> <span class="path">C:\Projects\MyGame\MyGame.uproject</span></div>
+          </div>
+          <div class="act">
+                      </div>
+          <div class="manual">
+            <div class="lab">Stop only the MCP server</div>
+            <div class="lead">In the Unreal Editor console (~) run</div>
+            <div class="coderow">
+              <div class="code">ModelContextProtocol.StopServer</div>
+              <div class="btn solid">Copy command</div>
+              <div class="btn outline">Close</div>
+            </div>
+            <div class="hint">The editor stays open and unsaved work is untouched. Start the server again with <code>ModelContextProtocol.StartServer 8013</code></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="dot off"></div>
+          <div>
+            <div class="name">Base editor MCP</div>
+            <div class="meta" style="color:var(--ink2)">127.0.0.1:8000<span class="sep">·</span>nothing is listening</div>
+          </div>
+          <div class="act">
+            <div class="state off">Stopped</div>
+            <div class="btn outline">Start</div>
+          </div>
+        </div>
+      </div>
+      <div class="foot">
+        <div class="fl"><div class="lab">Last action</div><div class="line">ModelContextProtocol.StopServer copied at 12:14. Run it in the editor console (~) to stop only the MCP server.</div></div>
+        <div class="mem">Own memory 13.2 MB working set · 2.0 MB private</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec">
+    <div>
+      <h3>Type</h3>
+      <ul>
+        <li>Title — Segoe UI Semibold 27px, −0.4px tracking</li>
+        <li>Server name — Segoe UI Semibold 17px</li>
+        <li>Body, keys, hints — Segoe UI 13px / 12px</li>
+        <li>State — 10.5px semibold, uppercase, +0.09em</li>
+        <li>Endpoint, pid, path, command — Cascadia Mono 12.5px / 13.5px</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Colour</h3>
+      <div class="sw"><i style="background:#F6F5F2"></i>#F6F5F2 paper</div>
+      <div class="sw"><i style="background:#14181D"></i>#14181D ink · 16.7:1</div>
+      <div class="sw"><i style="background:#434B55"></i>#38404A ink 2 · 9.6:1</div>
+      <div class="sw"><i style="background:#5E6670"></i>#4A525C ink 3 · 7.3:1</div>
+      <div class="sw"><i style="background:#1B6B47"></i>#1B6B47 running dot · 6.1:1</div>
+      <div class="sw"><i style="background:#9A3A30"></i>#9A3A30 brick, only for ending a test process</div>
+    </div>
+    <div>
+      <h3>Rules</h3>
+      <p>No pills, no badges, no coloured cards, no shadows inside the window. One ink action per row; everything else is type. The Unreal Editor entry has no end control at all: Stop MCP only opens the console command. Independent test processes keep a confirmed stop, the only place brick red appears.</p>
+    </div>
+  </div>
+</body>
+</html>
